@@ -49,6 +49,7 @@ function handleRequest(req) {
     case 'authInfo': return apiAuthInfo(req, cfg);
     case 'authApprove': return apiAuthApprove(req, cfg);
     case 'authPoll': return apiAuthPoll(req, cfg);
+    case 'login': return apiLogin(req, cfg);
     case 'kioskStatus': return apiKioskStatus(req, cfg);
     case 'admin': return apiAdmin(req, cfg);
     default: throw new Error('Azione sconosciuta');
@@ -166,7 +167,7 @@ function recordPunch(emp, tipo, fonte, nota, cfg) {
 // l'iPad ritira il risultato con una chiave che conosce solo lui (pollKey).
 
 function apiAuthStart(req, cfg) {
-  var kind = req.kind === 'pair' ? 'pair' : 'admin';
+  var kind = req.kind === 'pair' ? 'pair' : req.kind === 'dash' ? 'dash' : 'admin';
   if (kind === 'admin' && !checkKioskToken(req.token, cfg.SEGRETO_KIOSK, cfg.window)) throw new Error('kiosk-non-associato');
   if (!/^[A-Za-z0-9_-]{20,}$/.test(String(req.pollHash || ''))) throw new Error('Richiesta non valida');
   var rid = randomToken(18);
@@ -209,6 +210,54 @@ function apiAuthPoll(req, cfg) {
     out.secret = cfg.SEGRETO_KIOSK; out.locale = cfg.NOME_LOCALE; out.appUrl = cfg.APP_URL; out.window = cfg.window;
   }
   return out;
+}
+
+/** Accesso diretto alla dashboard con la passkey (stesso dispositivo o portachiavi iCloud/Google). */
+function apiLogin(req, cfg) {
+  var v = verifyDeviceAssertion(req, cfg, 'l');
+  if (!v.emp.resp) throw new Error('Solo i responsabili possono accedere alla gestione');
+  var session = randomToken(24);
+  CacheService.getScriptCache().put('sess:' + session, v.emp.id, 1800);
+  return { session: session, nome: fullName(v.emp) };
+}
+
+function apiDashboard(req, cfg) {
+  var me = checkSession(req.session);
+  var ym = /^\d{4}-\d{2}$/.test(String(req.ym || '')) ? req.ym : fmt(new Date(), 'yyyy-MM');
+  var res = calcolaMese(ym);
+  var now = new Date(), emps = readEmployees().filter(function (e) { return e.id; });
+  var presenti = [];
+  emps.forEach(function (e) {
+    if (e.attivo && e.stato === 'Dentro' && e.ultima instanceof Date && now - e.ultima < cfg.maxTurnoOre * 3600000) {
+      presenti.push({ id: e.id, nome: fullName(e), da: fmt(e.ultima, 'HH:mm'), min: Math.round((now - e.ultima) / 60000) });
+    }
+  });
+  var tim = sheet(SH.TIM), last = tim.getLastRow(), recenti = [];
+  if (last > 1) {
+    var from = Math.max(2, last - 39);
+    var vals = tim.getRange(from, 1, last - from + 1, TIM_HEAD.length).getValues();
+    for (var i = vals.length - 1; i >= 0; i--) {
+      var v = vals[i];
+      var ts = v[1] instanceof Date ? v[1] : null;
+      recenti.push({ t: ts ? ts.getTime() : 0, quando: ts ? fmt(ts, 'dd/MM HH:mm') : (v[2] + ' ' + v[3]), nome: v[5], tipo: v[6], fonte: v[7], nota: v[8] });
+    }
+    recenti.sort(function (a, b) { return b.t - a.t; });
+  }
+  var chiusura = null, chVals = sheet(SH.CHIUS).getDataRange().getValues();
+  for (var j = 1; j < chVals.length; j++) {
+    var m = chVals[j][0] instanceof Date ? fmt(chVals[j][0], 'yyyy-MM') : String(chVals[j][0]).trim();
+    if (m === ym) chiusura = { stato: chVals[j][1], approvato: chVals[j][5] instanceof Date ? fmt(chVals[j][5], 'dd/MM/yyyy HH:mm') : '', pdf: chVals[j][6], nota: chVals[j][7] };
+  }
+  return {
+    me: fullName(me), ym: ym, oggi: fmt(now, 'yyyy-MM-dd'), aggiornato: fmt(now, 'HH:mm'),
+    nDays: res.nDays, weekdays: res.weekdays, totMin: res.totMin,
+    righe: res.rows.map(function (r) { return { id: r.id, nome: r.nome, dayMin: r.dayMin, totMin: r.totMin, giorni: r.giorni, anomalie: r.anomalie.length, inCorso: r.inCorso }; }),
+    anomalie: res.anomalie, presenti: presenti, recenti: recenti, chiusura: chiusura,
+    dipendenti: emps.map(function (e) {
+      return { id: e.id, nome: e.nome, cognome: e.cognome, attivo: e.attivo, resp: e.resp, stato: e.stato, telefono: !!e.attivato, invito: e.code ? inviteLink(e.code, cfg) : '' };
+    }),
+    sheetUrl: ss().getUrl()
+  };
 }
 
 function checkSession(session) {
@@ -263,6 +312,28 @@ function apiAdmin(req, cfg) {
         var code = newInviteCode();
         sheet(SH.DIP).getRange(emp.row, DIP_COL.CODICE, 1, 2).setValues([[code, inviteLink(code, cfg)]]);
         return { link: inviteLink(code, cfg), nome: fullName(emp) };
+      });
+    }
+    case 'dashboard': return apiDashboard(req, cfg);
+    case 'approve': {
+      var ym = String(req.ym || '');
+      if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('Mese non valido');
+      if (ym >= fmt(new Date(), 'yyyy-MM')) throw new Error('Si può approvare solo un mese concluso');
+      var row = rigaChiusura(ym);
+      approvaMese(ym, row);
+      var ch = sheet(SH.CHIUS);
+      return { stato: ch.getRange(row, 2).getValue(), pdf: ch.getRange(row, 7).getValue(), nota: ch.getRange(row, 8).getValue() };
+    }
+    case 'setFlag': {
+      return withLock(function () {
+        var emp = findEmployee(function (r) { return r.id === req.id; });
+        if (!emp) throw new Error('Dipendente non trovato');
+        var col = req.flag === 'resp' ? DIP_COL.RESP : req.flag === 'attivo' ? DIP_COL.ATTIVO : 0;
+        if (!col) throw new Error('Campo non valido');
+        var me = checkSession(req.session);
+        if (me.id === emp.id && req.value === false) throw new Error('Non puoi togliere i permessi a te stesso');
+        sheet(SH.DIP).getRange(emp.row, col).setValue(req.value === true);
+        return {};
       });
     }
     case 'punch': {
@@ -1211,7 +1282,7 @@ function onEditApprovazione(e) {
 
 function approvaMese(ym, r) {
   var cfg = getConfig(), ch = sheet(SH.CHIUS);
-  ss().toast('Ricalcolo ' + meseLabel(ym) + '…', 'Presenze', 10);
+  safeToast('Ricalcolo ' + meseLabel(ym) + '…', 'Presenze', 10);
   var res = calcolaMese(ym);
   foglioMese(ym, res);
   ch.getRange(r, 3).setValue(hm(res.totMin));
@@ -1220,7 +1291,7 @@ function approvaMese(ym, r) {
     ch.getRange(r, 5).setValue(false);
     ch.getRange(r, 2).setValue('Da correggere');
     ch.getRange(r, 8).setValue('Non approvabile: ' + res.anomalie.length + ' anomalie (vedi foglio "Mese ' + ym + '")');
-    ss().toast('Ci sono ' + res.anomalie.length + ' anomalie da sistemare prima di approvare.', 'Presenze', 15);
+    safeToast('Ci sono ' + res.anomalie.length + ' anomalie da sistemare prima di approvare.', 'Presenze', 15);
     return;
   }
   var approvatoIl = new Date();
@@ -1240,8 +1311,10 @@ function approvaMese(ym, r) {
     nota = 'Inviato a ' + cfg.EMAIL_CONSULENTE + ' il ' + Utilities.formatDate(approvatoIl, TZ, 'dd/MM/yyyy HH:mm');
   }
   ch.getRange(r, 8).setValue(nota);
-  ss().toast('PDF di ' + meseLabel(ym) + ' generato. ' + nota, 'Presenze', 10);
+  safeToast('PDF di ' + meseLabel(ym) + ' generato. ' + nota, 'Presenze', 10);
 }
+
+function safeToast(msg, title, sec) { try { ss().toast(msg, title, sec); } catch (e) {} }
 
 function creaPdf(ym, res, cfg, approvatoIl) {
   var book = ss(), name = '_PDF_' + ym;
