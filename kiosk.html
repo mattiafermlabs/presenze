@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Timbrature">
+<meta name="theme-color" content="#397374">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="kiosk.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>Timbrature</title>
+<style>
+  @font-face { font-family: 'Yanone'; src: url('yanone.woff2') format('woff2'); font-weight: 200 700; font-display: swap; }
+  :root { --bg:#397374; --bg2:#30625f; --panel:rgba(255,255,255,.08); --fg:#ffffff; --muted:#cfe3e3; --line:rgba(255,255,255,.18);
+          --aqua:#98c4c5; --grey:#a3b7be; --sand:#b89c75; --rust:#89441d; --ink:#222222; --err:#ffd2c2; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+  .y { font-family: 'Yanone', -apple-system, sans-serif; }
+  .screen { position: fixed; inset: 0; padding: max(28px, env(safe-area-inset-top)) 36px max(24px, env(safe-area-inset-bottom)); }
+  .hidden { display: none !important; }
+
+  #main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 40px; align-items: center; }
+  .qrbox { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  .qrbox h2 { margin: 0; font-family: 'Yanone', sans-serif; font-size: 52px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
+  .qrbox p { margin: 0; color: var(--muted); font-size: 19px; text-align: center; line-height: 1.4; }
+  .qrwrap { background: #fff; border-radius: 28px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  .bar { width: 72%; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--sand); width: 100%; transition: width 1s linear; }
+  .side { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 10px 0; }
+  .logo { width: min(360px, 90%); height: auto; display: block; }
+  .clock { font-family: 'Yanone', sans-serif; font-size: 150px; font-weight: 300; line-height: .95; font-variant-numeric: tabular-nums; margin-top: 26px; }
+  .date { font-family: 'Yanone', sans-serif; font-size: 32px; font-weight: 300; color: var(--muted); margin-top: 4px; text-transform: capitalize; letter-spacing: .02em; }
+  .pres { margin-top: 30px; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .pres h3 { margin: 0 0 10px; font-family: 'Yanone', sans-serif; font-size: 22px; font-weight: 500; text-transform: uppercase; letter-spacing: .14em; color: var(--aqua); }
+  .pres ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24px; overflow: hidden; }
+  .pres li { break-inside: avoid; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 18px; display: flex; justify-content: space-between; gap: 10px; }
+  .pres li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pres .empty { color: var(--muted); font-size: 17px; }
+  .net { color: var(--err); font-size: 14px; margin-top: 8px; min-height: 18px; }
+  .gear { position: fixed; right: 18px; bottom: max(14px, env(safe-area-inset-bottom)); width: 48px; height: 48px; border-radius: 24px;
+          border: 0; background: transparent; color: rgba(255,255,255,.4); font-size: 26px; }
+
+  #toast { position: fixed; left: 50%; bottom: 34px; transform: translate(-50%, calc(100% + 80px)); transition: transform .35s ease;
+           background: #fff; color: var(--ink); border-radius: 20px; padding: 14px 28px; font-size: 26px; font-weight: 600;
+           box-shadow: 0 16px 50px rgba(0,0,0,.3); display: flex; gap: 14px; align-items: center; white-space: nowrap; }
+  #toast.show { transform: translate(-50%, 0); }
+  #toast b { font-family: 'Yanone', sans-serif; font-size: 22px; font-weight: 600; text-transform: uppercase; letter-spacing: .1em; padding: 4px 12px; border-radius: 8px; color: #fff; }
+  #toast b.in { background: var(--bg); }
+  #toast b.out { background: var(--rust); }
+
+  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+  h1 { margin: 0; font-family: 'Yanone', sans-serif; font-size: 46px; font-weight: 500; letter-spacing: .02em; }
+  .muted { color: var(--muted); font-size: 18px; max-width: 560px; line-height: 1.45; }
+  input { font-size: 22px; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); outline: none; }
+  input::placeholder { color: rgba(255,255,255,.55); }
+  input:focus { border-color: var(--sand); }
+  .btn { appearance: none; border: 0; border-radius: 14px; background: var(--sand); color: var(--ink); font-size: 19px; font-weight: 700; padding: 15px 26px; }
+  .btn.ghost { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .btn.small { font-size: 15px; padding: 10px 14px; border-radius: 11px; }
+  .btn[disabled] { opacity: .5; }
+  .err { color: var(--err); font-size: 17px; min-height: 22px; }
+
+  #admin { background: var(--bg2); overflow: auto; -webkit-overflow-scrolling: touch; }
+  .ahead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; gap: 16px; }
+  .newrow { display: flex; gap: 12px; align-items: center; background: var(--panel); padding: 16px; border-radius: 18px; margin-bottom: 18px; flex-wrap: wrap; }
+  .newrow input { width: 230px; font-size: 19px; padding: 12px 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 12px 8px; border-bottom: 1px solid var(--line); font-size: 17px; vertical-align: middle; }
+  th { font-family: 'Yanone', sans-serif; color: var(--aqua); font-size: 18px; text-transform: uppercase; letter-spacing: .12em; font-weight: 500; }
+  td.act { text-align: right; white-space: nowrap; }
+  td.act .btn { margin-left: 6px; }
+  .pill { display: inline-block; padding: 4px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; }
+  .pill.in { background: var(--aqua); color: var(--ink); }
+  .pill.out { background: rgba(255,255,255,.1); color: var(--muted); }
+  .pill.wait { background: var(--sand); color: var(--ink); }
+  .foot { margin-top: 26px; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 15px; gap: 20px; }
+
+  #modal { background: rgba(34,34,34,.94); z-index: 10; }
+  #modal .qrwrap { padding: 16px; }
+  .linktxt { font-size: 13px; color: var(--muted); word-break: break-all; max-width: 520px; -webkit-user-select: text; user-select: text; }
+
+  @media (orientation: portrait) {
+    #main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; gap: 20px; }
+    .side { order: -1; height: auto; }
+    .clock { font-size: 110px; }
+    .pres { margin-top: 18px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- associazione iPad -->
+<div id="pair" class="screen center hidden">
+  <img class="logo" src="logo-light.png" alt="Bélaburdéla" style="width:300px">
+  <h1>Associa questo iPad</h1>
+  <div class="qrwrap"><canvas id="pairQr"></canvas></div>
+  <div class="muted">Un responsabile inquadra il codice con la fotocamera del <b>suo</b> telefono e conferma con Face ID.<br>Va fatto una volta sola, dall'app aggiunta alla schermata Home.</div>
+  <div class="err" id="pairErr"></div>
+</div>
+
+<!-- schermata principale -->
+<div id="main" class="screen hidden">
+  <div class="qrbox">
+    <h2>Timbra qui</h2>
+    <div class="qrwrap"><canvas id="qr"></canvas></div>
+    <div class="bar"><i id="bar"></i></div>
+    <p>Inquadra il codice con la <b>fotocamera</b> del telefono<br>e conferma con Face ID o impronta</p>
+  </div>
+  <div class="side">
+    <img class="logo" src="logo-light.png" alt="Bélaburdéla">
+    <div class="clock" id="clock">--:--</div>
+    <div class="date" id="date"></div>
+    <div class="pres">
+      <h3 id="presTitle">Presenti</h3>
+      <ul id="presList"></ul>
+    </div>
+    <div class="net" id="net"></div>
+  </div>
+  <button class="gear" id="gear" aria-label="Area responsabile">⚙︎</button>
+</div>
+
+<div id="toast"><b></b><span></span></div>
+
+<!-- PIN per area responsabile -->
+<div id="pin" class="screen center hidden" style="background:var(--bg);z-index:5">
+  <h1>Area responsabile</h1>
+  <div class="qrwrap"><canvas id="authQr"></canvas></div>
+  <div class="muted">Inquadra con il telefono di un responsabile e conferma con Face ID.</div>
+  <button class="btn ghost" id="pinCancel">Annulla</button>
+  <div class="err" id="pinErr"></div>
+</div>
+
+<!-- area responsabile -->
+<div id="admin" class="screen hidden" style="z-index:6">
+  <div class="ahead">
+    <div><h1>Dipendenti</h1><div class="muted" style="font-size:15px">Accesso: <span id="adminWho"></span></div></div>
+    <button class="btn ghost" id="adminClose">Chiudi</button>
+  </div>
+  <div class="newrow">
+    <input id="nNome" class="left" placeholder="Nome" autocomplete="off" autocapitalize="words">
+    <input id="nCognome" class="left" placeholder="Cognome" autocomplete="off" autocapitalize="words">
+    <button class="btn" id="nAdd">+ Aggiungi dipendente</button>
+    <span class="err" id="nErr"></span>
+  </div>
+  <table>
+    <thead><tr><th>Nome</th><th>Stato</th><th>Telefono</th><th></th></tr></thead>
+    <tbody id="empList"><tr><td colspan="4" style="color:var(--muted)">Caricamento…</td></tr></tbody>
+  </table>
+  <div class="foot">
+    <span>Per correggere orari passati, disattivare un dipendente o nominare un responsabile usa il foglio Google.</span>
+    <button class="btn ghost small" id="unpair">Disassocia iPad</button>
+  </div>
+</div>
+
+<!-- invito / messaggi -->
+<div id="modal" class="screen center hidden">
+  <h1 id="mTitle"></h1>
+  <div class="muted" id="mText"></div>
+  <div class="qrwrap" id="mQrWrap"><canvas id="mQr"></canvas></div>
+  <div class="linktxt" id="mLink"></div>
+  <button class="btn" id="mOk">Fatto</button>
+</div>
+
+<script src="config.js"></script>
+<script src="qrcode.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  var KEY = 'presenze_kiosk_v1';
+  var $ = function (id) { return document.getElementById(id); };
+  var kiosk = null, hmacKey = null, offset = 0, lastCtr = -1, session = null, idleTimer = null, cancelAuth = null;
+  var shown = {}, toastQueue = [], toastBusy = false;
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function show(id) { ['pair', 'main'].forEach(function (x) { $(x).classList.toggle('hidden', x !== id); }); }
+  function now() { return Date.now() + offset; }
+
+  function load() {
+    try { kiosk = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { kiosk = null; }
+    if (!kiosk) { showPair(); return; }
+    start();
+  }
+
+  // ---------- sblocco con il telefono del responsabile ----------
+  async function sha256b64u(str) { return P.b64u(await crypto.subtle.digest('SHA-256', P.utf8(str))); }
+
+  function authFlow(kind, canvas, errEl, onOk) {
+    var stopped = false, timer = null;
+    async function begin() {
+      if (stopped) return;
+      try {
+        var pollKey = P.nonce() + P.nonce();
+        var req = { kind: kind, pollHash: await sha256b64u(pollKey) };
+        if (kind === 'admin') req.token = await tokenFor(Math.floor(now() / (kiosk.window * 1000)));
+        var r = await P.api('authStart', req);
+        errEl.textContent = '';
+        P.qrCanvas(canvas, r.link, Math.min(window.innerHeight * 0.45, 380), '#222222', '#ffffff');
+        var until = Date.now() + (r.ttl - 15) * 1000;
+        (async function poll() {
+          if (stopped) return;
+          if (Date.now() > until) return begin();
+          try {
+            var x = await P.api('authPoll', { rid: r.rid, pollKey: pollKey });
+            if (x.status === 'approved') { stopped = true; return onOk(x); }
+            if (x.status === 'expired') return begin();
+          } catch (e) { errEl.textContent = e.message; }
+          timer = setTimeout(poll, 2000);
+        })();
+      } catch (e) {
+        errEl.textContent = e.message;
+        timer = setTimeout(begin, 5000);
+      }
+    }
+    begin();
+    return function () { stopped = true; clearTimeout(timer); };
+  }
+
+  function showPair() {
+    show('pair');
+    authFlow('pair', $('pairQr'), $('pairErr'), function (r) {
+      kiosk = { secret: r.secret, nome: r.locale, appUrl: r.appUrl, window: r.window };
+      offset = r.serverTime - Date.now();
+      localStorage.setItem(KEY, JSON.stringify(kiosk));
+      start();
+    });
+  }
+
+  async function start() {
+    hmacKey = await crypto.subtle.importKey('raw', P.utf8(kiosk.secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    show('main');
+    lastCtr = -1;
+    tick();
+    poll();
+    keepAwake();
+  }
+
+  async function tokenFor(ctr) {
+    var mac = await crypto.subtle.sign('HMAC', hmacKey, P.utf8('k' + ctr));
+    return ctr + '.' + P.b64u(new Uint8Array(mac).slice(0, 16));
+  }
+
+  // ---------- QR rotante + orologio ----------
+  async function tick() {
+    var t = now(), w = kiosk.window * 1000;
+    var ctr = Math.floor(t / w);
+    if (ctr !== lastCtr) {
+      lastCtr = ctr;
+      var tok = await tokenFor(ctr);
+      var size = Math.min(window.innerHeight * 0.58, window.innerWidth * 0.40, 460);
+      if (window.innerHeight > window.innerWidth) size = Math.min(window.innerWidth * 0.62, 460);
+      P.qrCanvas($('qr'), kiosk.appUrl + '#t=' + tok, size, '#222222', '#ffffff');
+      var bar = $('bar'); bar.style.transition = 'none'; bar.style.width = '100%';
+      bar.offsetWidth; bar.style.transition = 'width 1s linear';
+    }
+    $('bar').style.width = Math.max(0, 100 - ((t % w) / w) * 100) + '%';
+    var d = new Date(t);
+    $('clock').textContent = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
+    $('date').textContent = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Rome' });
+    setTimeout(tick, 1000 - (t % 1000) + 5);
+  }
+
+  // ---------- presenti e avvisi ----------
+  async function poll() {
+    if (!kiosk) return;
+    try {
+      var tok = await tokenFor(Math.floor(now() / (kiosk.window * 1000)));
+      var r = await P.api('kioskStatus', { token: tok });
+      offset = r.serverTime - Date.now();
+      $('net').textContent = '';
+      renderPresenti(r.presenti);
+      (r.recenti || []).forEach(function (x) {
+        if (shown[x.key]) return;
+        shown[x.key] = 1;
+        toastQueue.push(x);
+      });
+      nextToast();
+    } catch (e) {
+      if (e.data && e.data.serverTime) offset = e.data.serverTime - Date.now();
+      if (/kiosk-non-associato/.test(e.message)) { localStorage.removeItem(KEY); location.reload(); return; }
+      else $('net').textContent = 'Connessione assente: le timbrature dai telefoni funzionano lo stesso se hanno internet.';
+    }
+    setTimeout(poll, 8000);
+  }
+
+  function renderPresenti(list) {
+    $('presTitle').textContent = 'Presenti ora · ' + list.length;
+    $('presList').innerHTML = list.length
+      ? list.map(function (p) { return '<li>' + esc(p.nome) + '<span>dalle ' + esc(p.da) + '</span></li>'; }).join('')
+      : '<li class="empty">Nessuno al momento</li>';
+  }
+
+  function nextToast() {
+    if (toastBusy || !toastQueue.length) return;
+    toastBusy = true;
+    var x = toastQueue.shift(), t = $('toast'), entrata = x.tipo === 'Entrata';
+    t.querySelector('b').className = entrata ? 'in' : 'out';
+    t.querySelector('b').textContent = x.tipo;
+    t.querySelector('span').textContent = x.nome + ' · ' + x.ora;
+    t.classList.add('show');
+    setTimeout(function () { t.classList.remove('show'); setTimeout(function () { toastBusy = false; nextToast(); }, 400); }, 3500);
+  }
+
+  // ---------- schermo sempre acceso ----------
+  var lock = null;
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', function () { lock = null; }); } } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { keepAwake(); lastCtr = -1; } });
+
+  // ---------- area responsabile ----------
+  $('gear').onclick = function () {
+    $('pin').classList.remove('hidden'); $('pinErr').textContent = '';
+    cancelAuth = authFlow('admin', $('authQr'), $('pinErr'), async function (r) {
+      session = r.session;
+      $('pin').classList.add('hidden');
+      $('admin').classList.remove('hidden');
+      $('adminWho').textContent = r.nome;
+      await refresh();
+      bumpIdle();
+    });
+  };
+  $('pinCancel').onclick = function () { if (cancelAuth) cancelAuth(); $('pin').classList.add('hidden'); };
+  function closeAdmin() { session = null; $('admin').classList.add('hidden'); $('modal').classList.add('hidden'); clearTimeout(idleTimer); }
+  function bumpIdle() { clearTimeout(idleTimer); idleTimer = setTimeout(closeAdmin, 180000); }
+  $('admin').addEventListener('touchstart', bumpIdle, { passive: true });
+  $('admin').addEventListener('click', bumpIdle);
+  $('adminClose').onclick = closeAdmin;
+
+  var empCache = [];
+  function renderEmployees(list) {
+    empCache = list.filter(function (e) { return e.attivo; });
+    empCache.sort(function (a, b) { return (a.nome + a.cognome).localeCompare(b.nome + b.cognome, 'it'); });
+    $('empList').innerHTML = empCache.length ? empCache.map(function (e, i) {
+      var tag = e.resp ? ' <span class="pill wait">Responsabile</span>' : '';
+      var tel = e.telefono ? '<span class="pill in">Attivo</span>' : (e.invito ? '<span class="pill wait">Invito in attesa</span>' : '<span class="pill out">—</span>');
+      return '<tr><td>' + esc(e.nome + ' ' + e.cognome) + tag + '</td>' +
+        '<td>' + (e.stato === 'Dentro' ? '<span class="pill in">Dentro</span>' : '<span class="pill out">Fuori</span>') + '</td>' +
+        '<td>' + tel + '</td>' +
+        '<td class="act"><button class="btn ghost small" data-a="inv" data-i="' + i + '">' + (e.telefono ? 'Nuovo telefono' : 'Invito') + '</button>' +
+        '<button class="btn ghost small" data-a="Entrata" data-i="' + i + '">Entrata</button>' +
+        '<button class="btn ghost small" data-a="Uscita" data-i="' + i + '">Uscita</button></td></tr>';
+    }).join('') : '<tr><td colspan="4" style="color:var(--muted)">Nessun dipendente. Aggiungine uno qui sopra o nel foglio Google.</td></tr>';
+  }
+
+  $('empList').onclick = async function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    var e = empCache[+b.dataset.i], a = b.dataset.a;
+    if (a === 'inv') {
+      if (e.invito && !e.telefono) return showInvite(e.nome + ' ' + e.cognome, e.invito);
+      if (e.telefono && !confirm('Creare un invito per un nuovo telefono di ' + e.nome + '? Il telefono attuale smetterà di funzionare quando il nuovo verrà attivato.')) return;
+      b.disabled = true;
+      try { var r = await P.api('admin', { session: session, op: 'invite', id: e.id }); showInvite(r.nome, r.link); refresh(); }
+      catch (x) { alert(x.message); }
+      b.disabled = false;
+      return;
+    }
+    if (!confirm('Registrare ' + a.toUpperCase() + ' adesso per ' + e.nome + ' ' + e.cognome + '?')) return;
+    b.disabled = true;
+    try {
+      var p = await P.api('admin', { session: session, op: 'punch', id: e.id, tipo: a });
+      toastQueue.push({ tipo: p.tipo, nome: p.nome, ora: p.ora }); nextToast();
+      refresh();
+    } catch (x) { alert(x.message); }
+    b.disabled = false;
+  };
+
+  async function refresh() {
+    try { var r = await P.api('admin', { session: session, op: 'list' }); renderEmployees(r.dipendenti); }
+    catch (e) { if (/sessione-scaduta/.test(e.message)) closeAdmin(); }
+  }
+
+  $('nAdd').onclick = async function () {
+    var b = this, nome = $('nNome').value.trim(), cognome = $('nCognome').value.trim();
+    $('nErr').textContent = '';
+    if (!nome) { $('nErr').textContent = 'Scrivi almeno il nome'; return; }
+    b.disabled = true;
+    try {
+      var r = await P.api('admin', { session: session, op: 'add', nome: nome, cognome: cognome });
+      $('nNome').value = ''; $('nCognome').value = '';
+      showInvite(nome + ' ' + cognome, r.link);
+      refresh();
+    } catch (e) { $('nErr').textContent = e.message; }
+    b.disabled = false;
+  };
+
+  function showInvite(nome, link) {
+    $('mTitle').textContent = 'Attiva il telefono di ' + nome.trim();
+    $('mText').innerHTML = 'Con il <b>suo</b> telefono: apri la fotocamera, inquadra questo codice, tocca il link e conferma con Face ID o impronta.<br>In alternativa mandagli il link qui sotto (es. WhatsApp).';
+    P.qrCanvas($('mQr'), link, Math.min(window.innerHeight * 0.42, 360), '#222222', '#ffffff');
+    $('mLink').textContent = link;
+    $('modal').classList.remove('hidden');
+  }
+  $('mOk').onclick = function () { $('modal').classList.add('hidden'); };
+
+  $('unpair').onclick = function () {
+    if (!confirm('Disassociare questo iPad? Per riattivarlo servirà di nuovo il telefono di un responsabile.')) return;
+    localStorage.removeItem(KEY); location.reload();
+  };
+
+  window.addEventListener('resize', function () { lastCtr = -1; });
+  load();
+})();
+</script>
+</body>
+</html>

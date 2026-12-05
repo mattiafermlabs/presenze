@@ -1,0 +1,13 @@
+{
+  "name": "Timbrature",
+  "short_name": "Timbrature",
+  "start_url": "kiosk.html",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#397374",
+  "theme_color": "#397374",
+  "icons": [
+    { "src": "icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

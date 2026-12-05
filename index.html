@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fbfaf7">
+<meta name="robots" content="noindex">
+<title>Presenze</title>
+<link rel="icon" href="icon.png">
+<style>
+  @font-face { font-family: 'Yanone'; src: url('yanone.woff2') format('woff2'); font-weight: 200 700; font-display: swap; }
+  :root { --bg:#fbfaf7; --fg:#222222; --muted:#5f6b6e; --teal:#397374; --aqua:#98c4c5; --sand:#b89c75; --rust:#89441d;
+          --inbg:#e4f0f0; --outbg:#f3ebe1; --err:#89441d; --errbg:#f6e7dd; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg);
+         display: flex; flex-direction: column; min-height: 100%; padding: env(safe-area-inset-top) 22px env(safe-area-inset-bottom); }
+  header { padding: 26px 0 6px; text-align: center; }
+  header img { width: 210px; height: auto; }
+  main { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding-bottom: 48px; max-width: 440px; width: 100%; margin: 0 auto; }
+  h1 { font-family: 'Yanone', sans-serif; font-size: 44px; line-height: 1.05; margin: 0; font-weight: 500; letter-spacing: .01em; }
+  p { font-size: 17px; line-height: 1.45; margin: 0; color: var(--muted); }
+  button.big { appearance: none; border: 0; border-radius: 18px; background: var(--teal); color: #fff; font-size: 20px; font-weight: 600;
+               padding: 22px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; }
+  button.big:active { transform: scale(.98); }
+  button.big[disabled] { opacity: .6; }
+  button.link { appearance: none; border: 0; background: none; color: var(--rust); font-size: 16px; padding: 10px 0; text-decoration: underline; }
+  .card { border-radius: 22px; padding: 28px 22px; text-align: center; }
+  .card .t { font-family: 'Yanone', sans-serif; font-size: 24px; text-transform: uppercase; letter-spacing: .12em; font-weight: 600; }
+  .card .h { font-family: 'Yanone', sans-serif; font-size: 104px; font-weight: 400; line-height: .95; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  .card .n { font-size: 19px; }
+  .in { background: var(--inbg); color: var(--teal); }
+  .out { background: var(--outbg); color: var(--rust); }
+  .err { background: var(--errbg); color: var(--err); text-align: left; padding: 18px; border-radius: 14px; font-size: 16px; line-height: 1.4; }
+  .spinner { width: 22px; height: 22px; border: 3px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: s 0.8s linear infinite; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .steps { margin: 0; padding-left: 22px; color: var(--muted); font-size: 17px; line-height: 1.6; }
+  .hidden { display: none !important; }
+  .fi { width: 26px; height: 26px; }
+</style>
+</head>
+<body>
+<header><img src="logo-dark.png" alt="Bélaburdéla"></header>
+<main id="app"></main>
+
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  var app = document.getElementById('app');
+  var NOME = window.PRESENZE.NOME_LOCALE;
+  document.title = 'Presenze ' + NOME;
+
+  var FACEID = '<svg class="fi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1M15 9v1M12 9v4h-1M9.5 15.5c1.4 1.2 3.6 1.2 5 0"/></svg>';
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render(html) { app.innerHTML = html; }
+  function busy(btn, on, label) {
+    btn.disabled = on;
+    btn.innerHTML = on ? '<span class="spinner"></span>' : label;
+  }
+  function showError(msg, extra) {
+    var box = document.getElementById('err');
+    if (box) { box.innerHTML = esc(msg) + (extra || ''); box.classList.remove('hidden'); }
+  }
+
+  function route() {
+    var params = P.hashParams();
+    // pulisce l'indirizzo: un QR vecchio non deve restare nella cronologia
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    if (!window.PublicKeyCredential) {
+      render('<h1>Telefono non compatibile</h1><p>Questo browser non supporta le passkey. Aggiorna il telefono oppure apri il link con Safari (iPhone) o Chrome (Android).</p>');
+      return;
+    }
+    if (params.t) punchScreen(params.t);
+    else if (params.i) registerScreen(params.i.toUpperCase());
+    else if (params.a) authScreen(params.a);
+    else if (!app.innerHTML) idleScreen();
+  }
+  // se la pagina è già aperta e si inquadra un nuovo QR cambia solo il "#": va gestito
+  window.addEventListener('hashchange', route);
+  route();
+
+  // ---------------- timbratura ----------------
+  function punchScreen(token) {
+    render(
+      '<h1>Timbra</h1>' +
+      '<p>Conferma con Face ID, impronta o codice del telefono. Entrata o uscita vengono riconosciute in automatico.</p>' +
+      '<button class="big" id="go">' + FACEID + 'Timbra ora</button>' +
+      '<div id="err" class="err hidden"></div>');
+    var btn = document.getElementById('go'), label = btn.innerHTML;
+    btn.onclick = async function () {
+      busy(btn, true);
+      try {
+        var signed = await P.signWithPasskey('p|' + token + '|' + P.nonce());
+        var r = await P.api('punch', signed);
+        resultScreen(r);
+      } catch (e) {
+        busy(btn, false, label);
+        var msg = e.name ? P.passkeyError(e) : e.message;
+        if (e.name === 'NotAllowedError') msg += ' Se questo telefono non è ancora attivato, chiedi un invito al responsabile.';
+        if (/scaduto/i.test(msg)) {
+          btn.classList.add('hidden');
+          showError(msg, '<br><br>Apri di nuovo la fotocamera e inquadra il QR: cambia ogni pochi secondi.');
+        } else {
+          showError(msg);
+        }
+      }
+    };
+  }
+
+  function resultScreen(r) {
+    var entrata = r.tipo === 'Entrata';
+    var saluto = entrata ? 'Buon lavoro, ' : 'A presto, ';
+    render(
+      '<div class="card ' + (entrata ? 'in' : 'out') + '">' +
+        '<div class="t">' + (r.duplicato ? 'Già registrata' : (entrata ? 'Entrata registrata' : 'Uscita registrata')) + '</div>' +
+        '<div class="h">' + esc(r.ora) + '</div>' +
+        '<div class="n">' + (r.duplicato ? 'Era già stata registrata poco fa.' : saluto + esc(r.nome || '') + '!') + '</div>' +
+      '</div>' +
+      (r.id && !r.duplicato ? '<div style="text-align:center"><button class="link" id="flip">Era ' + (entrata ? 'un\'uscita' : 'un\'entrata') + '? Correggi</button></div>' : '') +
+      '<div id="err" class="err hidden"></div>');
+    var f = document.getElementById('flip');
+    if (f) f.onclick = async function () {
+      f.disabled = true; f.textContent = 'Conferma con Face ID…';
+      try {
+        var signed = await P.signWithPasskey('f|' + r.id + '|' + P.nonce());
+        var x = await P.api('flip', signed);
+        r.tipo = x.tipo;
+        resultScreen(Object.assign({}, r, { id: '' }));
+      } catch (e) {
+        f.disabled = false; f.textContent = 'Riprova a correggere';
+        showError(e.name ? P.passkeyError(e) : e.message);
+      }
+    };
+  }
+
+  // ---------------- attivazione telefono ----------------
+  async function registerScreen(code) {
+    render('<p>Caricamento…</p>');
+    var info;
+    try { info = await P.api('regInfo', { code: code }); }
+    catch (e) { render('<h1>Invito non valido</h1><div class="err">' + esc(e.message) + '</div>'); return; }
+    render(
+      '<h1>Ciao ' + esc(info.nome) + '!</h1>' +
+      '<p>Attiva questo telefono per timbrare da ' + esc(NOME) + '. Ti verrà chiesto Face ID, impronta o codice del telefono: restano sul tuo telefono, a noi non arrivano.</p>' +
+      '<button class="big" id="go">' + FACEID + 'Attiva il telefono</button>' +
+      '<div id="err" class="err hidden"></div>');
+    var btn = document.getElementById('go'), label = btn.innerHTML;
+    btn.onclick = async function () {
+      busy(btn, true);
+      try {
+        var cred = await P.createPasskey('r|' + code + '|' + P.nonce(), info);
+        await P.api('register', Object.assign({ code: code }, cred));
+        render(
+          '<div class="card in"><div class="t">Telefono attivato</div><div class="n" style="margin-top:10px">Tutto pronto, ' + esc(info.nome) + '.</div></div>' +
+          '<p style="font-weight:600;color:var(--fg)">Come si timbra:</p>' +
+          '<ol class="steps"><li>Apri la <b>fotocamera</b> del telefono</li><li>Inquadra il QR sull\'iPad all\'ingresso</li><li>Tocca il link e poi <b>Timbra ora</b></li></ol>');
+      } catch (e) {
+        busy(btn, false, label);
+        showError(e.name ? P.passkeyError(e) : e.message);
+      }
+    };
+  }
+
+  // ---------------- sblocco iPad da parte del responsabile ----------------
+  async function authScreen(rid) {
+    render('<p>Caricamento…</p>');
+    var info;
+    try { info = await P.api('authInfo', { rid: rid }); }
+    catch (e) { render('<h1>Codice scaduto</h1><div class="err">' + esc(e.message) + '</div>'); return; }
+    var pair = info.kind === 'pair';
+    render(
+      '<h1>' + (pair ? 'Associa l\'iPad' : 'Area responsabile') + '</h1>' +
+      '<p>' + (pair ? 'Stai collegando l\'iPad delle timbrature di ' + esc(info.nome) + '.' : 'Stai aprendo l\'area responsabile sull\'iPad.') + ' Conferma con Face ID, impronta o codice.</p>' +
+      '<button class="big" id="go">' + FACEID + 'Conferma</button>' +
+      '<div id="err" class="err hidden"></div>');
+    var btn = document.getElementById('go'), label = btn.innerHTML;
+    btn.onclick = async function () {
+      busy(btn, true);
+      try {
+        var signed = await P.signWithPasskey('a|' + rid + '|' + P.nonce());
+        var r = await P.api('authApprove', signed);
+        render('<div class="card in"><div class="t">Confermato</div><div class="n" style="margin-top:10px">' +
+          (pair ? 'L\'iPad è associato.' : 'Area responsabile aperta sull\'iPad.') + '</div></div>');
+      } catch (e) {
+        busy(btn, false, label);
+        showError(e.name ? P.passkeyError(e) : e.message);
+      }
+    };
+  }
+
+  // ---------------- pagina senza parametri ----------------
+  function idleScreen() {
+    render(
+      '<h1>Per timbrare</h1>' +
+      '<ol class="steps"><li>Apri la <b>fotocamera</b> del telefono</li><li>Inquadra il QR sull\'iPad all\'ingresso</li><li>Tocca il link e poi <b>Timbra ora</b></li></ol>' +
+      '<p>Telefono nuovo o non ancora attivato? Chiedi un invito al responsabile.</p>');
+  }
+})();
+</script>
+</body>
+</html>
