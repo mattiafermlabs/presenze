@@ -4,6 +4,7 @@ Sistema di timbratura per il ristorante.
 
 - **iPad all'ingresso** (`kiosk.html`): mostra un QR che cambia ogni 20 secondi, l'orologio e chi è presente. Nessun PIN: l'area responsabile (aggiungere dipendenti, inviti, timbrature manuali) si apre inquadrando con il telefono di un **responsabile** e confermando con Face ID.
 - **Telefono del dipendente** (`index.html`): nessuna app da installare. Si inquadra il QR con la fotocamera, si tocca il link e si conferma con Face ID, impronta o codice del telefono (passkey). Entrata e uscita vengono riconosciute in automatico.
+- **Gestione** (`gestione.html`): dashboard per i responsabili con presenti, ore per giorno, ultime timbrature, anomalie, dipendenti e approvazione del mese. Si entra con la passkey del dispositivo o inquadrando il QR con il telefono.
 - **Google Sheet + Apps Script** (`apps-script/`): registra le timbrature, aggiorna il riepilogo ogni ora, il 1° del mese prepara la chiusura del mese precedente, e quando si spunta "Approva" genera il PDF per il consulente paghe.
 
 ## 1. Google Sheet e script (una volta)

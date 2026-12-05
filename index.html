@@ -169,10 +169,10 @@
     var info;
     try { info = await P.api('authInfo', { rid: rid }); }
     catch (e) { render('<h1>Codice scaduto</h1><div class="err">' + esc(e.message) + '</div>'); return; }
-    var pair = info.kind === 'pair';
+    var pair = info.kind === 'pair', dash = info.kind === 'dash';
     render(
-      '<h1>' + (pair ? 'Associa l\'iPad' : 'Area responsabile') + '</h1>' +
-      '<p>' + (pair ? 'Stai collegando l\'iPad delle timbrature di ' + esc(info.nome) + '.' : 'Stai aprendo l\'area responsabile sull\'iPad.') + ' Conferma con Face ID, impronta o codice.</p>' +
+      '<h1>' + (pair ? 'Associa l\'iPad' : dash ? 'Gestione presenze' : 'Area responsabile') + '</h1>' +
+      '<p>' + (pair ? 'Stai collegando l\'iPad delle timbrature di ' + esc(info.nome) + '.' : dash ? 'Stai accedendo alla gestione presenze dal computer.' : 'Stai aprendo l\'area responsabile sull\'iPad.') + ' Conferma con Face ID, impronta o codice.</p>' +
       '<button class="big" id="go">' + FACEID + 'Conferma</button>' +
       '<div id="err" class="err hidden"></div>');
     var btn = document.getElementById('go'), label = btn.innerHTML;
@@ -182,7 +182,7 @@
         var signed = await P.signWithPasskey('a|' + rid + '|' + P.nonce());
         var r = await P.api('authApprove', signed);
         render('<div class="card in"><div class="t">Confermato</div><div class="n" style="margin-top:10px">' +
-          (pair ? 'L\'iPad è associato.' : 'Area responsabile aperta sull\'iPad.') + '</div></div>');
+          (pair ? 'L\'iPad è associato.' : dash ? 'Gestione aperta sul computer.' : 'Area responsabile aperta sull\'iPad.') + '</div></div>');
       } catch (e) {
         busy(btn, false, label);
         showError(e.name ? P.passkeyError(e) : e.message);
